@@ -50,12 +50,16 @@ impl Client {
         let fail = |e: &dyn std::fmt::Display| {
             io::Error::other(format!("cannot connect to {host}:{port}: {e}"))
         };
-        let addr = (host, port)
+        let mut last = io::Error::other("no address found");
+        let stream = (host, port)
             .to_socket_addrs()
             .map_err(|e| fail(&e))?
-            .next()
-            .ok_or_else(|| fail(&"no address found"))?;
-        let stream = TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|e| fail(&e))?;
+            .find_map(|addr| {
+                TcpStream::connect_timeout(&addr, TIMEOUT)
+                    .map_err(|e| last = e)
+                    .ok()
+            })
+            .ok_or_else(|| fail(&last))?;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(TIMEOUT))?;
         let mut request = format!("ws://{host}:{port}/nt/nt2json")
